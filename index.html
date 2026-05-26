@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeGuard 手機跌倒警報模擬系統 (實時感測強化版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.1); opacity: 0.4; }
+            100% { transform: scale(1.3); opacity: 0; }
+        }
+        .pulse-effect {
+            animation: pulse-ring 1.5s infinite ease-out;
+        }
+        @keyframes flash-bg {
+            0%, 100% { background-color: rgba(239, 68, 68, 0.15); }
+            50% { background-color: rgba(239, 68, 68, 0.45); }
+        }
+        .alarm-active {
+            animation: flash-bg 0.8s infinite;
+        }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
+
+    <header class="bg-slate-800 border-b border-slate-700 py-4 px-6 flex justify-between items-center shadow-lg">
+        <div class="flex items-center space-x-3">
+            <div class="bg-blue-500 text-white p-2 rounded-lg shadow-md shadow-blue-900/30">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-wide text-white">SafeGuard® G力感測警報系統</h1>
+                <p class="text-xs text-slate-400">行動端原生 DeviceMotionEvent 實時感測強化版</p>
+            </div>
+        </div>
+        <div class="hidden md:flex items-center space-x-2">
+            <span id="sensorStatusBadge" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-slate-700 text-slate-300 border border-slate-600">
+                等待感測器連線...
+            </span>
+        </div>
+    </header>
+
+    <main class="container mx-auto p-4 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+        
+        <div class="lg:col-span-7 space-y-6">
+            
+            <div class="bg-slate-800 rounded-2xl p-6 border border-slate-700 shadow-xl">
+                <h3 class="text-lg font-semibold mb-4 text-slate-300 flex items-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    動態感應測試控制台
+                </h3>
+                
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+                    <button onclick="simulateWalk()" class="px-3 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-sm font-medium transition duration-200 flex flex-col items-center justify-center border border-slate-600">
+                        <span class="text-xl mb-1">🚶</span>
+                        <span class="font-bold">正常走路</span>
+                        <span class="text-[10px] text-slate-400 mt-0.5">約 1.2 G</span>
+                    </button>
+                    <button onclick="simulateBump()" class="px-3 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-sm font-medium transition duration-200 flex flex-col items-center justify-center border border-slate-600">
+                        <span class="text-xl mb-1">🛋️</span>
+                        <span class="font-bold">拋在沙發</span>
+                        <span class="text-[10px] text-slate-400 mt-0.5">約 1.5 G</span>
+                    </button>
+                    <button onclick="simulateFallSlip()" class="px-3 py-2.5 bg-orange-600/20 hover:bg-orange-600/30 text-orange-300 rounded-xl text-sm font-medium transition duration-200 flex flex-col items-center justify-center border border-orange-500/30">
+                        <span class="text-xl mb-1">🛹</span>
+                        <span class="font-bold">濕地滑倒</span>
+                        <span class="text-[10px] text-orange-400/80 mt-0.5">約 2.8 G</span>
+                    </button>
+                    <button onclick="simulateHardFall()" class="px-3 py-2.5 bg-red-600 hover:bg-red-500 text-white rounded-xl text-sm font-medium transition duration-200 flex flex-col items-center justify-center border border-red-500 shadow-lg shadow-red-900/30">
+                        <span class="text-xl mb-1">💥</span>
+                        <span class="font-bold">垂直重摔</span>
+                        <span class="text-[10px] text-red-200 mt-0.5">約 4.5 G</span>
+                    </button>
+                </div>
+
+                <div class="bg-slate-900/50 p-4 rounded-xl border border-slate-700/50 mb-6">
+                    <div class="flex justify-between items-center mb-2">
+                        <label class="text-sm font-medium text-slate-400">跌倒判定 G 力閾值：</label>
+                        <span class="text-sm font-bold text-amber-400" id="thresholdVal">30.0 m/s² (約 3.1 G)</span>
+                    </div>
+                    <input type="range" id="thresholdSlider" min="15" max="50" step="1" value="30" oninput="updateThreshold(this.value)" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500">
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-sm font-medium text-slate-400">三軸加速度（合力）即時波形圖</span>
+                    </div>
+                    <div class="bg-slate-950 p-2 rounded-xl border border-slate-800 shadow-inner">
+                        <canvas id="gChart" class="w-full h-40"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-slate-800 rounded-2xl p-6 border border-slate-700 shadow-xl">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-semibold text-slate-300 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        核心運行日誌
+                    </h3>
+                    <button onclick="clearLogs()" class="text-xs text-slate-500 hover:text-slate-300 transition underline">清除紀錄</button>
+                </div>
+                <div id="logConsole" class="bg-slate-950 p-4 rounded-xl border border-slate-800 font-mono text-xs h-40 overflow-y-auto space-y-1 text-emerald-400 scrollbar-thin scrollbar-thumb-slate-800">
+                    </div>
+            </div>
+
+        </div>
+
+        <div class="lg:col-span-5 space-y-6">
+            
+            <div class="relative mx-auto max-w-[340px] bg-slate-950 rounded-[44px] p-3.5 border-[6px] border-slate-700 shadow-2xl ring-12 ring-slate-800">
+                <div class="absolute top-5 left-1/2 transform -translate-x-1/2 w-32 h-5 bg-slate-950 rounded-full z-20 flex items-center justify-center space-x-1.5">
+                    <div class="w-2.5 h-2.5 rounded-full bg-slate-800"></div>
+                    <div class="w-14 h-1 bg-slate-850 rounded-full"></div>
+                </div>
+                
+                <div id="phoneScreen" class="bg-slate-900 rounded-[34px] overflow-hidden border border-slate-800 min-h-[580px] relative flex flex-col justify-between pt-8 pb-4 px-4 transition-all duration-300">
+                    
+                    <div class="flex justify-between items-center px-2 py-1 text-[10px] text-slate-400 font-semibold z-10">
+                        <span>SafeGuard SIM</span>
+                        <div class="flex items-center space-x-1.5">
+                            <span id="signalStrength">📶 5G</span>
+                            <span id="batteryStatus">🔋 95%</span>
+                        </div>
+                    </div>
+
+                    <div id="phoneContent" class="flex-1 flex flex-col items-center justify-center py-6 text-center">
+                        
+                        <div id="stateInactive" class="space-y-6 py-8">
+                            <div class="w-24 h-24 mx-auto bg-slate-800/80 rounded-full flex items-center justify-center border border-slate-700 shadow-inner">
+                                <span class="text-5xl">🛡️</span>
+                            </div>
+                            <div>
+                                <h4 class="text-lg font-extrabold text-white">跌倒防護未啟動</h4>
+                                <p class="text-xs text-slate-400 mt-2 px-3 leading-relaxed">請在實機上手動開啟防護，授權感測器讀取權限以觀測即時數值。</p>
+                            </div>
+                            <button onclick="toggleGuard(true)" class="mx-auto w-48 py-3 bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white font-bold rounded-full shadow-lg shadow-blue-900/40 transition transform active:scale-95">
+                                開啟全天候防護
+                            </button>
+                        </div>
+
+                        <div id="stateActive" class="hidden space-y-6 py-4 w-full flex flex-col items-center">
+                            <div class="relative w-24 h-24 mx-auto flex items-center justify-center mb-2">
+                                <div class="absolute inset-0 bg-blue-500 rounded-full pulse-effect"></div>
+                                <div class="relative w-20 h-20 bg-blue-500 text-white rounded-full flex items-center justify-center shadow-lg border border-blue-400">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                                    </svg>
+                                </div>
+                            </div>
+                            
+                            <h4 class="text-lg font-bold text-blue-400 tracking-wide">全時安全監控中</h4>
+                            
+                            <div class="mt-2 w-full bg-slate-950/80 p-4 rounded-xl border border-slate-700/80 text-center shadow-inner">
+                                <p class="text-slate-400 text-xs mb-1">裝置實時感測力道</p>
+                                <div id="phoneAccVal" class="text-3xl font-black text-blue-300 tracking-tight font-mono">
+                                    0.00 G
+                                </div>
+                                <div id="phoneAccMsVal" class="text-sm font-medium text-blue-500/70 mt-1 font-mono">
+                                    0.00 m/s²
+                                </div>
+                            </div>
+                            
+                            <div class="w-full flex justify-center mt-2">
+                                <span class="text-[10px] text-emerald-400 font-bold bg-emerald-900/30 px-2 py-1 rounded-full border border-emerald-800">
+                                    DeviceMotion API: 運作中
+                                </span>
+                            </div>
+
+                            <button onclick="toggleGuard(false)" class="mx-auto w-40 mt-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white text-xs font-semibold rounded-full border border-slate-700 transition">
+                                暫停安全防護
+                            </button>
+                        </div>
+
+                        <div id="stateAlarming" class="hidden space-y-4 py-4 w-full">
+                            <div class="w-20 h-20 mx-auto bg-red-600 rounded-full flex items-center justify-center animate-bounce shadow-lg border border-red-500">
+                                <span class="text-3xl text-white">⚠️</span>
+                            </div>
+                            <div>
+                                <h4 class="text-2xl font-extrabold text-red-500 tracking-wider">危險！偵測撞擊</h4>
+                                <p class="text-xs text-slate-200 mt-1" id="impactVal">瞬間 G 力超過安全負荷</p>
+                            </div>
+
+                            <div class="relative w-28 h-28 mx-auto flex items-center justify-center my-1">
+                                <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                                    <circle cx="50" cy="50" r="40" stroke="#334155" stroke-width="8" fill="transparent" />
+                                    <circle id="countdownProgress" cx="50" cy="50" r="40" stroke="#ef4444" stroke-width="8" fill="transparent" stroke-dasharray="251.2" stroke-dashoffset="0" class="transition-all duration-1000 ease-linear" />
+                                </svg>
+                                <span id="countdownNum" class="absolute text-3xl font-black text-white">10</span>
+                            </div>
+
+                            <button onclick="dismissAlarm()" class="mx-auto w-56 py-3 bg-slate-100 hover:bg-white text-slate-950 font-black text-sm rounded-full shadow-xl transition transform active:scale-95 border-2 border-white">
+                                🟢 我很安全，取消求助
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- 狀態變數 ---
+        let isGuardActive = false;
+        let isAlarming = false;
+        let sensorThreshold = 30.0; 
+        let countdownTimer = null;
+        let countdownCount = 10;
+        
+        // 感測器狀態判斷 (區分實體裝置與模擬器)
+        let hasRealSensorData = false; 
+
+        // --- Web Audio API 變數 ---
+        let audioCtx = null;
+        let oscillator = null;
+        let gainNode = null;
+        let sirenInterval = null;
+        
+        // Canvas 繪圖變數
+        const canvas = document.getElementById('gChart');
+        const ctx = canvas.getContext('2d');
+        let gDataHistory = Array(100).fill(0); 
+        let chartWidth = canvas.clientWidth;
+        let chartHeight = canvas.clientHeight;
+
+        window.onload = function() {
+            canvas.width = chartWidth;
+            canvas.height = chartHeight;
+            drawChart();
+            addLog("系統初始化。若要在實機測試讀取實時數值，請確保連線為 HTTPS。");
+            
+            window.addEventListener('resize', () => {
+                canvas.width = canvas.clientWidth;
+                canvas.height = canvas.clientHeight;
+                chartWidth = canvas.width;
+                chartHeight = canvas.height;
+            });
+
+            // 背景資料更新迴圈：若無實體感測器，則產生微小雜訊維持波形圖運行
+            setInterval(() => {
+                if (isGuardActive && !isAlarming && !hasRealSensorData) {
+                    let baseNoise = (Math.random() - 0.5) * 0.3;
+                    let fakeAcc = 9.81 + baseNoise;
+                    let fakeG = fakeAcc / 9.81;
+                    updateLiveDisplay(fakeAcc, fakeG);
+                } else if (!isGuardActive && !isAlarming) {
+                    pushGData(0); // 關閉防護時圖表歸零
+                }
+            }, 100);
+        };
+
+        // --- 初始化警報音效引擎 ---
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playAlarmSound() {
+            initAudio();
+            oscillator = audioCtx.createOscillator();
+            gainNode = audioCtx.createGain();
+            oscillator.type = 'square';
+            gainNode.gain.value = 0.3;
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            let isHigh = true;
+            sirenInterval = setInterval(() => {
+                oscillator.frequency.setValueAtTime(isHigh ? 1000 : 800, audioCtx.currentTime);
+                isHigh = !isHigh;
+            }, 400);
+            oscillator.start();
+        }
+
+        function stopAlarmSound() {
+            if (oscillator) {
+                try { oscillator.stop(); } catch(e) {}
+                oscillator.disconnect();
+                oscillator = null;
+            }
+            if (sirenInterval) {
+                clearInterval(sirenInterval);
+                sirenInterval = null;
+            }
+        }
+
+        // --- 核心防護開關與權限 ---
+        async function toggleGuard(activate) {
+            if (activate) {
+                initAudio();
+                hasRealSensorData = false; // 重置感測器標記
+
+                if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+                    try {
+                        const permissionState = await DeviceMotionEvent.requestPermission();
+                        if (permissionState === 'granted') {
+                            addLog("✅ 授權成功：已取得行動裝置實時感應權限。");
+                            window.addEventListener('devicemotion', onDeviceMotion, true);
+                            updateSensorBadge(true);
+                        } else {
+                            addLog("❌ 授權失敗：使用者拒絕提供權限。");
+                            alert("無法讀取感測器，必須授權才能運作！");
+                            return;
+                        }
+                    } catch (error) {
+                        addLog("⚠️ 無法喚起授權 (需HTTPS/使用者點擊)。切換至模擬模式。");
+                        updateSensorBadge(false);
+                    }
+                } else if (typeof DeviceMotionEvent !== 'undefined') {
+                    window.addEventListener('devicemotion', onDeviceMotion, true);
+                    addLog("✅ 支援實時 DeviceMotion，已開啟背景監聽。");
+                    updateSensorBadge(true);
+                } else {
+                    addLog("⚠️ 裝置不支援實體感測，切換至沙盒模擬模式。");
+                    updateSensorBadge(false);
+                }
+
+                isGuardActive = true;
+                document.getElementById('stateInactive').classList.add('hidden');
+                document.getElementById('stateActive').classList.remove('hidden');
+                document.getElementById('stateActive').classList.add('flex');
+            } else {
+                if (typeof DeviceMotionEvent !== 'undefined') {
+                    window.removeEventListener('devicemotion', onDeviceMotion, true);
+                }
+                isGuardActive = false;
+                hasRealSensorData = false;
+                document.getElementById('stateActive').classList.add('hidden');
+                document.getElementById('stateActive').classList.remove('flex');
+                document.getElementById('stateInactive').classList.remove('hidden');
+                document.getElementById('sensorStatusBadge').className = "inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-slate-700 text-slate-300 border border-slate-600";
+                document.getElementById('sensorStatusBadge').innerText = "系統休眠中";
+                addLog("⚠️ 停止感測。");
+            }
+        }
+
+        function updateSensorBadge(isReal) {
+            const badge = document.getElementById('sensorStatusBadge');
+            if (isReal) {
+                badge.className = "inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+                badge.innerText = "✅ 實體感測器讀取中";
+            } else {
+                badge.className = "inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-amber-500/20 text-amber-400 border border-amber-500/30";
+                badge.innerText = "⚠️ 模擬運行模式";
+            }
+        }
+
+        // --- 實時讀取硬體 G 力數據 ---
+        function onDeviceMotion(event) {
+            if (!isGuardActive || isAlarming) return;
+            
+            // 優先讀取包含重力的加速度 (以確保靜止時為 1G)
+            let acc = event.accelerationIncludingGravity;
+            if (!acc || acc.x === null) {
+                acc = event.acceleration; // 備用方案
+            }
+            if (!acc || acc.x === null) return;
+
+            // 成功取得真實硬體數據，停止背景模擬亂數
+            if (!hasRealSensorData) {
+                hasRealSensorData = true;
+                updateSensorBadge(true);
+            }
+
+            let totalAcc = Math.sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
+            let gForce = totalAcc / 9.81;
+            
+            updateLiveDisplay(totalAcc, gForce);
+
+            if (totalAcc > sensorThreshold) {
+                triggerFallEvent(totalAcc, gForce);
+            }
+        }
+
+        // 更新實時UI及波形圖數據
+        function updateLiveDisplay(acc, gForce) {
+            pushGData(acc);
+            document.getElementById('phoneAccVal').innerText = `${gForce.toFixed(2)} G`;
+            document.getElementById('phoneAccMsVal').innerText = `${acc.toFixed(2)} m/s²`;
+        }
+
+        // 更新靈敏度臨界值 UI
+        function updateThreshold(val) {
+            sensorThreshold = parseFloat(val);
+            let gVal = sensorThreshold / 9.81;
+            document.getElementById('thresholdVal').innerText = `${sensorThreshold.toFixed(1)} m/s² (約 ${gVal.toFixed(1)} G)`;
+            addLog(`⚙️ 閾值更新為：${sensorThreshold.toFixed(1)} m/s² (約 ${gVal.toFixed(1)} G)`);
+        }
+
+        // --- 跌倒警報判定程序 ---
+        function triggerFallEvent(accForce, gForce) {
+            if (isAlarming) return;
+            isAlarming = true;
+
+            addLog(`🔥 [警報] 實時偵測瞬間合力: ${accForce.toFixed(2)} m/s² (${gForce.toFixed(2)} G)！超出安全上限！`);
+            document.getElementById('impactVal').innerText = `記錄到撞擊: ${gForce.toFixed(2)} G`;
+            
+            document.getElementById('phoneScreen').classList.add('alarm-active');
+            document.getElementById('stateActive').classList.add('hidden');
+            document.getElementById('stateActive').classList.remove('flex');
+            document.getElementById('stateInactive').classList.add('hidden');
+            document.getElementById('stateAlarming').classList.remove('hidden');
+
+            if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+            playAlarmSound();
+
+            countdownCount = 10;
+            document.getElementById('countdownNum').innerText = countdownCount;
+            updateCountdownUI();
+
+            countdownTimer = setInterval(() => {
+                countdownCount--;
+                document.getElementById('countdownNum').innerText = countdownCount;
+                updateCountdownUI();
+                if (countdownCount <= 0) dismissAlarm(); 
+            }, 1000);
+        }
+
+        function updateCountdownUI() {
+            const circle = document.getElementById('countdownProgress');
+            const totalDash = 251.2;
+            const offset = (countdownCount / 10) * totalDash;
+            circle.style.strokeDashoffset = totalDash - offset;
+        }
+
+        function dismissAlarm() {
+            clearInterval(countdownTimer);
+            isAlarming = false;
+            stopAlarmSound(); 
+
+            document.getElementById('phoneScreen').classList.remove('alarm-active');
+            document.getElementById('stateAlarming').classList.add('hidden');
+            if (isGuardActive) {
+                document.getElementById('stateActive').classList.remove('hidden');
+                document.getElementById('stateActive').classList.add('flex');
+            } else {
+                document.getElementById('stateInactive').classList.remove('hidden');
+            }
+            addLog("💚 警報已手動解除，恢復正常監測。");
+        }
+
+        // --- G力數據繪圖系統 ---
+        function pushGData(val) {
+            gDataHistory.push(val);
+            if (gDataHistory.length > 100) gDataHistory.shift();
+            drawChart();
+        }
+
+        function drawChart() {
+            ctx.clearRect(0, 0, chartWidth, chartHeight);
+            ctx.strokeStyle = 'rgba(51, 65, 85, 0.4)';
+            ctx.lineWidth = 1;
+            
+            let g1LineY = chartHeight - (9.81 / 60) * chartHeight;
+            ctx.beginPath(); ctx.moveTo(0, g1LineY); ctx.lineTo(chartWidth, g1LineY); ctx.stroke();
+
+            let threshY = chartHeight - (sensorThreshold / 60) * chartHeight;
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
+            ctx.beginPath(); ctx.moveTo(0, threshY); ctx.lineTo(chartWidth, threshY); ctx.stroke();
+
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            for (let i = 0; i < gDataHistory.length; i++) {
+                let x = (i / (gDataHistory.length - 1)) * chartWidth;
+                let mappedVal = (gDataHistory[i] / 60) * chartHeight; 
+                let y = chartHeight - mappedVal;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            ctx.font = '9px monospace';
+            ctx.fillStyle = '#64748b'; ctx.fillText('1.0 G (靜止)', 5, g1LineY - 4);
+            ctx.fillStyle = '#f59e0b'; ctx.fillText(`判定線 (${(sensorThreshold/9.81).toFixed(1)} G)`, 5, threshY - 4);
+        }
+
+        // --- 按鈕模擬器 ---
+        function runSimulation(pattern, logMsg) {
+            if (!isGuardActive) { addLog("❌ 請先點擊手機畫面開啟防護！"); return; }
+            addLog(logMsg);
+            
+            // 模擬期間暫時覆蓋真實硬體判定
+            let prevHasReal = hasRealSensorData;
+            hasRealSensorData = false; 
+
+            let i = 0;
+            let runSim = setInterval(() => {
+                let acc = pattern[i];
+                let gForce = acc / 9.81;
+                updateLiveDisplay(acc, gForce);
+                
+                if (acc > sensorThreshold) {
+                    triggerFallEvent(acc, gForce);
+                    clearInterval(runSim);
+                    hasRealSensorData = prevHasReal; // 恢復感測狀態
+                }
+                i++;
+                if (i >= pattern.length) {
+                    clearInterval(runSim);
+                    hasRealSensorData = prevHasReal;
+                }
+            }, 100);
+        }
+
+        function simulateWalk() {
+            let pattern = Array.from({length: 20}, () => 9.81 + (Math.random() - 0.5) * 4.0);
+            runSimulation(pattern, "🚶 [模擬] 平穩行走中...");
+        }
+
+        function simulateBump() {
+            runSimulation([9.8, 7.5, 4.2, 12.0, 15.5, 11.2, 9.5, 9.8], "🛋️ [模擬] 快速滑落至軟沙發...");
+        }
+
+        function simulateFallSlip() {
+            runSimulation([9.8, 1.8, 0.4, 15.0, 28.5, 18.0, 9.8], "🛹 [模擬] 濕滑瓷磚失去重心滑倒！");
+        }
+
+        function simulateHardFall() {
+            runSimulation([9.8, 1.1, 0.1, 25.0, 45.1, 2.1, 0.0], "💥 [模擬] 嚴重下墜且摔落地面！");
+        }
+
+        function addLog(msg) {
+            const box = document.getElementById('logConsole');
+            box.innerHTML += `<div><span class="text-slate-500">[${new Date().toLocaleTimeString()}]</span> ${msg}</div>`;
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function clearLogs() {
+            document.getElementById('logConsole').innerHTML = "";
+        }
+    </script>
+</body>
+</html>
